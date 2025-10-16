@@ -1,19 +1,19 @@
-const mysqlDBPool = require("../utils/mysqlDBPool");
+const dbConnection = require("../utils/postgresDBPool");
 const AppError = require("../utils/appError");
 const catchAsync = require("../utils/catchAsync");
 
 module.exports.changeAuthorStatus = catchAsync(async (req, res, next) => {
-  //actualState: 1,
-  // myStatus: "abstract rejected",
   const { actualState, myStatus } = req.body;
   const { id } = req.params;
-  const [author] = await mysqlDBPool
-    .promise()
-    .query(
-      `UPDATE authorUsers SET actualState = ?, myStatus = ? WHERE authorId = ?`,
-      [parseInt(actualState), myStatus, id]
-    );
-  if (author.affectedRows === 0) {
+
+  const result = await dbConnection.query(
+    `UPDATE authorUsers 
+     SET actualState = $1, myStatus = $2 
+     WHERE authorId = $3`,
+    [parseInt(actualState), myStatus, id]
+  );
+
+  if (result.rowCount === 0) {
     return next(new AppError("Failed to update author status", 500));
   }
   return res.status(200).json({
@@ -22,9 +22,8 @@ module.exports.changeAuthorStatus = catchAsync(async (req, res, next) => {
   });
 });
 module.exports.getAllAuthors = catchAsync(async (req, res, next) => {
-  const [authors] = await mysqlDBPool
-    .promise()
-    .query(`SELECT * FROM authorUsers`);
+  const { rows: authors } = await dbConnection.query(`SELECT * FROM authorUsers`);
+
   if (!authors) {
     return next(new AppError("Failed to fetch authors", 500));
   }

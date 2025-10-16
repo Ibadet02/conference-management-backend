@@ -1,111 +1,110 @@
-const mysqlDBPool = require("../utils/mysqlDBPool");
+const dbConnection = require("../utils/postgresDBPool");
 const AppError = require("../utils/appError");
 const catchAsync = require("../utils/catchAsync");
 
 module.exports.getAllReviewers = catchAsync(async (req, res, next) => {
-  const [reviewers] = await mysqlDBPool
-    .promise()
-    .query(`SELECT * FROM reviewerUsers`);
+  const { rows: reviewers } = await dbConnection.query(`SELECT * FROM reviewerUsers`);
+
   if (!reviewers) {
     return next(new AppError("Failed to fetch reviewers", 500));
   }
+
   return res.status(200).json({
     success: true,
     reviewers: reviewers.map((reviewer) => ({
       ...reviewer,
-      reviewerId: reviewer.reviewerId || reviewer.id,
-      id: reviewer.reviewerId || reviewer.id,
+      reviewerId: reviewer.reviewerid || reviewer.id,
+      id: reviewer.reviewerid || reviewer.id,
     })),
   });
 });
+
 module.exports.getReviewer = catchAsync(async (req, res, next) => {
   const { id } = req.params;
-  const [reviewer] = await mysqlDBPool
-    .promise()
-    .query(`SELECT * FROM reviewerUsers WHERE reviewerId = ?`, [id]);
-  if (!reviewer) {
-    return next(new AppError("Failed to fetch reviewer", 500));
-  }
-  // get submissions that the reviewer is assigned to
-  // assignedReviewers :"1,2,3" ,
-  //and the reviewerId is 1
-  const [submissions] = await mysqlDBPool.promise().query(
-    `SELECT 
-      submittedPapers.*,
-      abstracts.*,
-      CASE
-         WHEN reviews.reviewerId IS NULL THEN NULL
-      ELSE
-          JSON_OBJECT(
-          'reviewerId', reviews.reviewerId,
-          'paperId', reviews.paperId,
-          'recommendation', reviews.recommendation,
-          'academicQuality', reviews.academicQuality,
-          'academicQualityComment', reviews.academicQualityComment,
-          'contribution', reviews.contribution,
-          'contributionComment', reviews.contributionComment,
-          'language', reviews.language,
-          'languageComment', reviews.languageComment,
-          'literatureReviewAndBibliography', reviews.literatureReviewAndBibliography,
-          'literatureReviewAndBibliographyComment', reviews.literatureReviewAndBibliographyComment,
-          'commentsForOrganizingCommittee', reviews.commentsForOrganizingCommittee,
-          'novelty', reviews.novelty,
-          'noveltyComment', reviews.noveltyComment,
-          'styleAndFormat', reviews.styleAndFormat,
-          'styleAndFormatComment', reviews.styleAndFormatComment,
-          'summary', reviews.summary,
-          'topic', reviews.topic,
-          'topicComment', reviews.topicComment,
-          'verificationOfResults', reviews.verificationOfResults,
-          'verificationOfResultsComment', reviews.verificationOfResultsComment
-      ) END AS review
-    FROM submittedPapers
-    JOIN abstracts ON submittedPapers.abstractId = abstracts.id
-    LEFT JOIN reviews ON submittedPapers.id = reviews.paperId and reviews.reviewerId = ?
-    WHERE FIND_IN_SET(?, assignedReviewers)`,
-    [id, id]
+
+  const { rows: reviewer } = await dbConnection.query(
+    `SELECT * FROM reviewerUsers WHERE reviewerId = $1`,
+    [id]
   );
 
-  // const processedSubmissions =
+  if (!reviewer[0]) {
+    return next(new AppError("Failed to fetch reviewer", 500));
+  }
+
+  // Get submissions assigned to the reviewer
+  const { rows: submissions } = await dbConnection.query(
+    `
+    SELECT 
+      sp.*,
+      ab.*,
+      CASE 
+        WHEN r.reviewerId IS NULL THEN NULL
+        ELSE json_build_object(
+          'reviewerId', r.reviewerId,
+          'paperId', r.paperId,
+          'recommendation', r.recommendation,
+          'academicQuality', r.academicQuality,
+          'academicQualityComment', r.academicQualityComment,
+          'contribution', r.contribution,
+          'contributionComment', r.contributionComment,
+          'language', r.language,
+          'languageComment', r.languageComment,
+          'literatureReviewAndBibliography', r.literatureReviewAndBibliography,
+          'literatureReviewAndBibliographyComment', r.literatureReviewAndBibliographyComment,
+          'commentsForOrganizingCommittee', r.commentsForOrganizingCommittee,
+          'novelty', r.novelty,
+          'noveltyComment', r.noveltyComment,
+          'styleAndFormat', r.styleAndFormat,
+          'styleAndFormatComment', r.styleAndFormatComment,
+          'summary', r.summary,
+          'topic', r.topic,
+          'topicComment', r.topicComment,
+          'verificationOfResults', r.verificationOfResults,
+          'verificationOfResultsComment', r.verificationOfResultsComment
+        )
+      END AS review
+    FROM submittedPapers sp
+    JOIN abstracts ab ON sp.abstractId = ab.id
+    LEFT JOIN reviews r ON sp.id = r.paperId AND r.reviewerId = $1
+    WHERE $1 = ANY(string_to_array(sp.assignedReviewers, ',')::int[])
+    `,
+    [id]
+  );
+
   const toBeReviewedPapers = [];
   const reviewedPapers = [];
   submissions.forEach((submission) => {
-    if (submission.review) {
-      reviewedPapers.push(submission);
-    } else {
-      toBeReviewedPapers.push(submission);
-    }
+    if (submission.review) reviewedPapers.push(submission);
+    else toBeReviewedPapers.push(submission);
   });
 
   return res.status(200).json({
     success: true,
     reviewer: {
       ...reviewer[0],
-      id: reviewer.reviewerId || reviewer.id,
+      id: reviewer[0].reviewerid || reviewer[0].id,
       assessedPapers: {
-        toBeReviewedPapers:
-          toBeReviewedPapers.map((submission) => ({
-            ...submission,
-            authors: submission.authors ? submission.authors.split(",") : [],
-            assignedReviewers: submission.assignedReviewers
-              ? submission.assignedReviewers.split(",")
-              : [],
-            projectId: submission.conferenceId,
-            correspondingAuthor: submission.correspondingAuthorId,
-            reviewerId: reviewer.reviewerId || reviewer.id,
-          })) || [],
-        reviewedPapers:
-          reviewedPapers.map((submission) => ({
-            ...submission,
-            authors: submission.authors ? submission.authors.split(",") : [],
-            assignedReviewers: submission.assignedReviewers
-              ? submission.assignedReviewers.split(",")
-              : [],
-            projectId: submission.conferenceId,
-            correspondingAuthor: submission.correspondingAuthorId,
-            reviewerId: reviewer.reviewerId || reviewer.id,
-            ...submission.review,
-          })) ?? [],
+        toBeReviewedPapers: toBeReviewedPapers.map((submission) => ({
+          ...submission,
+          authors: submission.authors ? submission.authors.split(",") : [],
+          assignedReviewers: submission.assignedreviewers
+            ? submission.assignedreviewers.split(",")
+            : [],
+          projectId: submission.conferenceid,
+          correspondingAuthor: submission.correspondingauthorid,
+          reviewerId: reviewer[0].reviewerid || reviewer[0].id,
+        })),
+        reviewedPapers: reviewedPapers.map((submission) => ({
+          ...submission,
+          authors: submission.authors ? submission.authors.split(",") : [],
+          assignedReviewers: submission.assignedreviewers
+            ? submission.assignedreviewers.split(",")
+            : [],
+          projectId: submission.conferenceid,
+          correspondingAuthor: submission.correspondingauthorid,
+          reviewerId: reviewer[0].reviewerid || reviewer[0].id,
+          ...submission.review,
+        })),
       },
     },
   });
