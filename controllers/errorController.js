@@ -54,7 +54,6 @@ const sendErrorProd = (err, req, res) => {
     };
 
     logger.log("error", "This is an unhandled error", { request, err });
-    console.log("For dev only", err.message);
 
     res.status(500).json({
       status: "error",

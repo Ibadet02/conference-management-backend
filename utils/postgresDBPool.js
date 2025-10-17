@@ -5,9 +5,7 @@ const { Pool } = require("pg");
 // Create a connection pool using the DATABASE_URL from your .env
 const dbConnection = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false, // Required for Render’s managed PostgreSQL
-  },
+  ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false,
 });
 
 // Test the connection

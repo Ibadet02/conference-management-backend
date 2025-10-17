@@ -59,7 +59,6 @@ app.use(xss());
 app.use(compression());
 
 const apiUrlBase = `${process.env.API_URL_PREFIX}/v${process.env.API_VERSION}`;
-console.log(process.env.PLACE_HOLDER_IMAGE);
 
 app.use(`${apiUrlBase}/`, mainRouter);
 
