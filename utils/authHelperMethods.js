@@ -1,13 +1,10 @@
-const pool = require("./mysqlDBPool");
+const dbConnection = require("./postgresDBPool");
+
 module.exports.checkIfUserExists = async (user_id, user_name) => {
-  const [user_data] = await pool
-    .promise()
-    .query(`SELECT * FROM admin where id=? AND login=? AND status=1`, [
-      user_id,
-      user_name,
-    ]);
-  if (!user_data[0]) {
-    return false;
-  }
-  return true;
+  const { rows } = await dbConnection.query(
+    `SELECT * FROM admin WHERE id = $1 AND login = $2 AND status = 1`,
+    [user_id, user_name]
+  );
+
+  return rows[0] ? true : false;
 };
